@@ -333,7 +333,7 @@ tr:hover td{background:rgba(255,255,255,0.02)}
         <option value="start_desc">Start Date ↓</option>
         <option value="id_asc">Order ID ↑</option>
         <option value="id_desc">Order ID ↓</option>
-        <option value="priority">Priority (High first)</option>
+        <option value="priority">Priority (Critical first)</option>
       </select>
     </div>
     <div class="orders-wrap">
@@ -890,7 +890,7 @@ tr:hover td{background:rgba(255,255,255,0.02)}
     <div class="f2" style="margin-bottom:14px">
       <div id="main-machine-row" class="form-row" style="margin-bottom:0"><label>Machine (optional) <span id="machine-note" style="font-size:10px;color:var(--text3);display:none">— set per stage when multi-stage is on</span></label><select id="f-machine"><option value="">— None —</option></select></div>
       <div class="form-row" style="margin-bottom:0"><label>Priority</label>
-        <select id="f-pri"><option>High</option><option selected>Normal</option><option>Low</option></select>
+        <select id="f-pri"><option>Critical</option><option>High</option><option selected>Normal</option><option>Low</option></select>
       </div>
     </div>
     <div class="f3" style="margin-bottom:14px">
@@ -1383,7 +1383,10 @@ function renderOrders() {
       st === 'awaiting_approval'? '<span class="badge badge-approval">◆ Approval</span>' :
       st === 'rejected'         ? '<span class="badge badge-rejected">✕ Rejected</span>' :
                                   '<span class="badge badge-plan">Planned</span>';
-    const priBadge = o.priority === 'High' ? '<span class="badge badge-high">High</span>' : '<span style="color:var(--text3);font-size:12px">' + (o.priority||'Normal') + '</span>';
+    const priBadge =
+      o.priority === 'Critical' ? '<span class="badge" style="background:var(--red-dim);color:var(--red);font-weight:700">&#128680; Critical</span>' :
+      o.priority === 'High'     ? '<span class="badge badge-high">High</span>' :
+                                   '<span style="color:var(--text3);font-size:12px">' + (o.priority||'Normal') + '</span>';
     const catBadge =
       o.category === 'NPD'        ? '<span class="badge badge-npd">NPD</span>' :
       o.category === 'Production' ? '<span class="badge badge-prod">Production</span>' :
@@ -2119,7 +2122,7 @@ async function parseCSV(text, fname) {
       const ae       = aeRaw ? normaliseDate(aeRaw) || '' : '';
       const pctR     = idx['progress %'] !== undefined ? parseInt(row[idx['progress %']]) : NaN;
       const manualPct = isNaN(pctR) ? null : Math.min(100, Math.max(0, pctR));
-      const priority = ['High','Normal','Low'].includes(row[idx['priority']]||'') ? row[idx['priority']] : 'Normal';
+      const priority = ['Critical','High','Normal','Low'].includes(row[idx['priority']]||'') ? row[idx['priority']] : 'Normal';
       const manualStatus = ['not_started','running','completed'].includes(row[idx['status']]||'') ? row[idx['status']] : 'running';
       const oid = idx['order id'] !== undefined && row[idx['order id']] ? row[idx['order id']] : 'ORD-' + String(orderCounter).padStart(3,'0');
 
@@ -2229,7 +2232,7 @@ function getFilteredOrders() {
   });
   // Sort
   const sortBy = document.getElementById('sort-by')?.value || 'deadline_asc';
-  const priOrder = {High:0, Normal:1, Low:2};
+  const priOrder = {Critical:-1, High:0, Normal:1, Low:2};
   filtered.sort((a,b) => {
     switch(sortBy) {
       case 'deadline_asc':  return (a.dispatchDate||'9999').localeCompare(b.dispatchDate||'9999');
@@ -2963,7 +2966,7 @@ async function generateAIPlan() {
     'INSTRUCTIONS:',
     '1. For orders WITH ProcessFlow: each stage runs on a SPECIFIC machine sequentially. Schedule Stage1 first, then Stage2 starts after Stage1 ends (+ 1 day), etc. Use the exact machine specified for each stage.',
     '2. For orders WITHOUT ProcessFlow: assign the best available machine based on machine type and current bookings.',
-    '3. Prioritise by deadline (earliest first), then by priority (High > Normal > Low).',
+    '3. Prioritise by deadline (earliest first), then by priority (Critical > High > Normal > Low).',
     '4. Avoid double-booking — each machine can only run one job at a time. Check machine bookings above.',
     '5. For multi-stage orders, the startDate=first stage start, endDate=last stage end, daysNeeded=total across all stages.',
     '6. Flag any order with onTime:false if it cannot finish before its deadline. Explain in note.',
