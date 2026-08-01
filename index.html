@@ -1890,7 +1890,17 @@ function removeStageField(fid) {
   document.querySelectorAll('.stage-item-seq').forEach((el,i) => el.textContent = i+1);
 }
 
+let _prevOrderSnapshot = null;
+
 async function saveOrder() {
+  // Capture existing order state before changes (for diff notification)
+  if (editId) {
+    const existing = orders.find(o => o.id === editId);
+    _prevOrderSnapshot = existing ? {...existing} : null;
+  } else {
+    _prevOrderSnapshot = null;
+  }
+
   const part       = document.getElementById('f-part').value.trim();
   const qty        = Math.max(1, parseInt(document.getElementById('f-qty').value)||1);
   const owner      = document.getElementById('f-owner').value.trim();
@@ -2027,10 +2037,11 @@ async function saveOrder() {
       linkCOToOrder(order.id, window._pendingCOLink);
       window._pendingCOLink = null;
     }
-    // Send instant notification to owner + team (fire and forget)
+    // Send instant notification with what changed (fire and forget)
     if (order.owner || order.teamMembers) {
-      call('notifyOrderCreated', {order, isNew: wasNew}).catch(()=>{});
+      call('notifyOrderCreated', {order, isNew: wasNew, prevOrder: wasNew ? null : _prevOrderSnapshot}).catch(()=>{});
     }
+    _prevOrderSnapshot = null;
   } catch(e) { em.textContent = 'Save failed: ' + e.message; em.style.display='block'; }
   finally { btn.textContent = 'Save Order'; btn.disabled = false; }
 }
