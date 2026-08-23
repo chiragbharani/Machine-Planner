@@ -252,6 +252,7 @@ tr:hover td{background:rgba(255,255,255,0.02)}
     <div class="tabs">
       <button class="tab active" onclick="switchTab('gantt',this)">Gantt</button>
       <button class="tab" onclick="switchTab('orders',this)">Orders</button>
+      <button class="tab" onclick="switchTab('tasks',this)">&#9989; Tasks<span class="bdot" id="tasks-dot"></span></button>
 
       <button class="tab" onclick="switchTab('archive',this)">Archive</button>
       <button class="tab" onclick="switchTab('import',this)">Import/Export</button>
@@ -650,6 +651,36 @@ tr:hover td{background:rgba(255,255,255,0.02)}
       </div>
     </div>
 
+  </div>
+</div>
+
+<!-- TASKS TAB -->
+<div id="tab-tasks" style="display:none">
+  <div class="section" style="padding-top:8px">
+    <div class="section-head">
+      <span class="section-title">&#9989; Tasks</span>
+      <span style="font-size:12px;color:var(--text3)">All open stages across orders — grouped by assignee</span>
+    </div>
+
+    <!-- Filter bar -->
+    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
+      <select id="tasks-filter-owner" onchange="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px;outline:none;min-width:160px">
+        <option value="">All Assignees</option>
+      </select>
+      <select id="tasks-filter-status" onchange="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px;outline:none">
+        <option value="open" selected>Open only</option>
+        <option value="">All statuses</option>
+        <option value="done">Completed</option>
+        <option value="overdue">Overdue</option>
+        <option value="duetoday">Due Today</option>
+        <option value="due7">Due in 7 days</option>
+      </select>
+      <input id="tasks-search" placeholder="Search part / order / stage..." oninput="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px;outline:none;min-width:200px"/>
+      <button class="btn btn-sm" onclick="clearTaskFilters()">&#10005; Clear</button>
+      <span id="tasks-count" style="font-size:12px;color:var(--text3)"></span>
+    </div>
+
+    <div id="tasks-body"></div>
   </div>
 </div>
 
@@ -1477,6 +1508,8 @@ document.addEventListener('click', function(e) {
   const delBtn    = e.target.closest('.del-order-btn');
   const expBtn    = e.target.closest('.expand-order-btn');
   if (editBtn)     { const id=editBtn.dataset.oid;     if(id) openOrderModal(id); }
+  const tasksOpen = e.target.closest('.tasks-open-btn');
+  if (tasksOpen) { openOrderModal(tasksOpen.dataset.oid); }
   const tplEdit = e.target.closest('.tpl-edit-btn');
   const tplDel  = e.target.closest('.tpl-del-btn');
   if (tplEdit) { const id=tplEdit.dataset.tid; if(id) openTemplateModal(id); }
@@ -2179,10 +2212,11 @@ const hideTip = () => ttEl.style.display = 'none';
 function switchTab(t, btn) {
   document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
-  ['gantt','orders','archive','import','machines','vendors','templates','customers','aiplanning','production','chat','settings'].forEach(id => {
+  ['gantt','orders','tasks','archive','import','machines','vendors','templates','customers','aiplanning','production','chat','settings'].forEach(id => {
     document.getElementById('tab-'+id).style.display = t===id ? '' : 'none';
   });
   if (t==='orders')    renderOrders();
+  if (t==='tasks')     renderTasksTab();
   if (t==='archive')   renderArchiveTab();
   if (t==='machines')  renderMachines();
   if (t==='vendors')   renderVendors();
@@ -2260,7 +2294,7 @@ function getFilteredOrders() {
 }
 
 function renderAll() {
-  renderMetrics(); renderGantt(); renderOrders(); populateMachineFilter();
+  renderMetrics(); renderGantt(); renderOrders(); populateMachineFilter(); updateTasksDot();
   renderGanttAtRiskSummary();
 }
 
@@ -3720,6 +3754,215 @@ function onStageTypeChange(fid, type) {
     const machSel = document.getElementById(fid + '-machine');
     if (machSel) machSel.value = '';
   }
+}
+
+
+// ── TASKS TAB ─────────────────────────────────────────────
+// Shows all open stages across all orders, filterable by assignee
+
+function getAllTasks() {
+  const tasks = [];
+
+  orders.forEach(o => {
+    if (!isMyOrder(o)) return; // respect user filter
+
+    if (o.multiStage) {
+      stagesOf(o.id).forEach(s => {
+        tasks.push({
+          orderId:    o.id,
+          part:       o.part,
+          category:   o.category || '',
+          priority:   o.priority || 'Normal',
+          orderOwner: o.owner || '',
+          stageId:    s.id,
+          stageName:  s.name || '',
+          seq:        s.seq || 1,
+          assignee:   s.assignee || o.owner || '',
+          machine:    s.machine || '',
+          start:      s.start || '',
+          end:        s.end || '',
+          deadline:   s.deadline || o.dispatchDate || '',
+          status:     s.status || 'pending',
+          stageType:  s.stageType || 'internal',
+          vendorIds:  s.vendorIds || [],
+          approvalRequired: s.approvalRequired || false,
+          isStage:    true
+        });
+      });
+    } else {
+      // Simple order — treat the order itself as a task
+      tasks.push({
+        orderId:    o.id,
+        part:       o.part,
+        category:   o.category || '',
+        priority:   o.priority || 'Normal',
+        orderOwner: o.owner || '',
+        stageId:    '',
+        stageName:  '',
+        seq:        0,
+        assignee:   o.owner || '',
+        machine:    o.machine || '',
+        start:      o.start || '',
+        end:        o.end || '',
+        deadline:   o.dispatchDate || '',
+        status:     o.manualStatus || 'pending',
+        stageType:  'internal',
+        vendorIds:  [],
+        approvalRequired: false,
+        isStage:    false
+      });
+    }
+  });
+
+  return tasks;
+}
+
+function taskDueStatus(task) {
+  if (task.status === 'done' || task.status === 'approved' || task.status === 'completed') return 'done';
+  if (!task.deadline) return 'open';
+  if (task.deadline < TODAY) return 'overdue';
+  if (task.deadline === TODAY) return 'duetoday';
+  const d = diffDays(TODAY, task.deadline);
+  if (d <= 7) return 'due7';
+  return 'open';
+}
+
+function populateTaskOwnerFilter() {
+  const sel = document.getElementById('tasks-filter-owner'); if (!sel) return;
+  const cur = sel.value;
+  const all = getAllTasks();
+  const assignees = [...new Set(all.map(t => t.assignee).filter(Boolean))].sort();
+  sel.innerHTML = '<option value="">All Assignees</option>' +
+    assignees.map(a => '<option value="' + a + '">' + (a.includes('@') ? a.split('@')[0] : a) + ' (' + a + ')</option>').join('');
+  sel.value = cur;
+}
+
+function clearTaskFilters() {
+  document.getElementById('tasks-filter-owner').value = '';
+  document.getElementById('tasks-filter-status').value = 'open';
+  document.getElementById('tasks-search').value = '';
+  renderTasksTab();
+}
+
+function updateTasksDot() {
+  const dot = document.getElementById('tasks-dot');
+  if (!dot) return;
+  const overdue = getAllTasks().filter(t => taskDueStatus(t) === 'overdue').length;
+  dot.className = 'bdot' + (overdue > 0 ? ' show' : '');
+}
+
+function renderTasksTab() {
+  populateTaskOwnerFilter();
+
+  const fOwner  = document.getElementById('tasks-filter-owner')?.value  || '';
+  const fStatus = document.getElementById('tasks-filter-status')?.value || 'open';
+  const fSearch = (document.getElementById('tasks-search')?.value || '').toLowerCase().trim();
+
+  let tasks = getAllTasks();
+
+  // Apply filters
+  if (fOwner) tasks = tasks.filter(t => t.assignee === fOwner);
+  if (fSearch) tasks = tasks.filter(t =>
+    t.part.toLowerCase().includes(fSearch) ||
+    t.orderId.toLowerCase().includes(fSearch) ||
+    t.stageName.toLowerCase().includes(fSearch));
+
+  if (fStatus === 'open')     tasks = tasks.filter(t => t.status !== 'done' && t.status !== 'approved' && t.status !== 'completed');
+  else if (fStatus === 'done') tasks = tasks.filter(t => t.status === 'done' || t.status === 'approved' || t.status === 'completed');
+  else if (fStatus === 'overdue')  tasks = tasks.filter(t => taskDueStatus(t) === 'overdue');
+  else if (fStatus === 'duetoday') tasks = tasks.filter(t => taskDueStatus(t) === 'duetoday');
+  else if (fStatus === 'due7')     tasks = tasks.filter(t => ['duetoday','due7'].includes(taskDueStatus(t)));
+
+  // Sort: overdue first, then by deadline, then priority
+  const priOrder = {Critical:-1, High:0, Normal:1, Low:2};
+  const dueOrder = {overdue:0, duetoday:1, due7:2, open:3, done:4};
+  tasks.sort((a, b) => {
+    const da = dueOrder[taskDueStatus(a)]??3, db = dueOrder[taskDueStatus(b)]??3;
+    if (da !== db) return da - db;
+    if (a.deadline && b.deadline) return a.deadline.localeCompare(b.deadline);
+    return (priOrder[a.priority]??1) - (priOrder[b.priority]??1);
+  });
+
+  const countEl = document.getElementById('tasks-count');
+  if (countEl) countEl.textContent = tasks.length + ' task' + (tasks.length!==1?'s':'');
+
+  const body = document.getElementById('tasks-body');
+  if (!tasks.length) {
+    body.innerHTML = '<div style="padding:32px;text-align:center;color:var(--text3);background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg)">&#9989; No tasks match the current filter</div>';
+    return;
+  }
+
+  // Group by assignee
+  const byAssignee = {};
+  tasks.forEach(t => {
+    const key = t.assignee || 'Unassigned';
+    (byAssignee[key] = byAssignee[key] || []).push(t);
+  });
+
+  body.innerHTML = Object.entries(byAssignee).map(([assignee, atasks]) => {
+    const displayName = assignee.includes('@') ? assignee.split('@')[0] + ' <span style="color:var(--text3);font-size:10px">' + assignee + '</span>' : assignee;
+    const overdueCount = atasks.filter(t => taskDueStatus(t) === 'overdue').length;
+    const dueCount     = atasks.filter(t => taskDueStatus(t) === 'duetoday').length;
+
+    const rows = atasks.map(t => {
+      const due = taskDueStatus(t);
+      const mName = machines.find(m=>m.id===t.machine)?.name || '';
+      const vNames = (t.vendorIds||[]).map(vid => vendors.find(v=>v.id===vid)?.name||vid).join(', ');
+
+      const dueBadge =
+        due === 'overdue'  ? '<span class="badge" style="background:var(--red-dim);color:var(--red)">&#9888; Overdue</span>' :
+        due === 'duetoday' ? '<span class="badge" style="background:var(--amber-dim);color:var(--amber)">&#128197; Due Today</span>' :
+        due === 'due7'     ? '<span class="badge" style="background:var(--blue-dim);color:var(--blue)">Due in ' + diffDays(TODAY, t.deadline) + 'd</span>' :
+        due === 'done'     ? '<span class="badge badge-done">&#9989; Done</span>' : '';
+
+      const priBadge =
+        t.priority === 'Critical' ? '<span class="badge" style="background:var(--red-dim);color:var(--red);font-size:10px">&#128680; Critical</span>' :
+        t.priority === 'High'     ? '<span class="badge badge-high" style="font-size:10px">High</span>' : '';
+
+      const typeBadge =
+        t.stageType === 'outsourced' ? '<span class="badge" style="background:var(--purple-dim);color:var(--purple);font-size:10px">&#127970; Outsourced</span>' :
+        t.stageType === 'purchase'   ? '<span class="badge" style="background:var(--amber-dim);color:var(--amber);font-size:10px">&#128230; Purchase</span>' : '';
+
+      const isDone = due === 'done';
+
+      return '<div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start;padding:12px 14px;border-bottom:1px solid var(--border);' + (isDone?'opacity:0.5':'') + (due==='overdue'?'background:rgba(255,95,95,0.03)':due==='duetoday'?'background:rgba(245,166,35,0.03)':'') + '">' +
+        // Left: task info
+        '<div>' +
+          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap">' +
+            (t.isStage ?
+              '<span style="font-size:13px;font-weight:600">' + t.stageName + '</span>' +
+              '<span style="font-size:11px;color:var(--text3)">Stage ' + t.seq + '</span>' :
+              '<span style="font-size:13px;font-weight:600">' + t.part + '</span>') +
+            priBadge + typeBadge +
+          '</div>' +
+          '<div style="font-size:12px;color:var(--text2);margin-bottom:4px">' +
+            '<span style="font-weight:500">' + t.part + '</span>' +
+            ' · <span class="mono" style="font-size:11px;color:var(--text3)">' + t.orderId + '</span>' +
+            (mName ? ' · &#9881; ' + mName : '') +
+            (vNames ? ' · &#127970; ' + vNames : '') +
+          '</div>' +
+          '<div style="display:flex;gap:14px;font-size:11px;color:var(--text3)">' +
+            (t.start ? '<span>Start: ' + dispFull(t.start) + '</span>' : '') +
+            (t.end   ? '<span>Planned end: ' + dispFull(t.end) + '</span>' : '') +
+            (t.deadline ? '<span style="color:' + (due==='overdue'?'var(--red)':due==='duetoday'?'var(--amber)':'var(--text3)') + ';font-weight:' + (due==='overdue'||due==='duetoday'?'600':'400') + '">Deadline: ' + dispFull(t.deadline) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        // Right: badges + open button
+        '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">' +
+          dueBadge +
+          '<button class="btn btn-sm tasks-open-btn" data-oid="' + t.orderId + '">Open Order</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);margin-bottom:14px;overflow:hidden">' +
+      '<div style="padding:12px 14px;background:var(--bg3);display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border)">' +
+        '<div style="width:32px;height:32px;border-radius:50%;background:var(--green-dim);color:var(--green);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">' + (assignee==='Unassigned'?'?':assignee.charAt(0).toUpperCase()) + '</div>' +
+        '<div style="flex:1"><div style="font-size:13px;font-weight:600">' + displayName + '</div><div style="font-size:11px;color:var(--text3)">' + atasks.length + ' task' + (atasks.length!==1?'s':'') + (overdueCount?' · <span style="color:var(--red)">' + overdueCount + ' overdue</span>':'') + (dueCount?' · <span style="color:var(--amber)">' + dueCount + ' due today</span>':'') + '</div></div>' +
+      '</div>' +
+      rows +
+    '</div>';
+  }).join('');
 }
 
 // ── User Identity ─────────────────────────────────────────
