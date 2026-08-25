@@ -2065,6 +2065,18 @@ async function saveOrder() {
     const wasNew = !editId;
     closeOrderModal(); renderAll(); updateApprovalDot();
     toast(wasNew ? 'Order added ✓' : 'Order updated ✓');
+
+    // Auto-complete all open stages locally when order is marked completed
+    if (order.manualStatus === 'completed' || order.actualEnd) {
+      const today = TODAY;
+      stages.filter(s => s.orderId === order.id).forEach(s => {
+        if (s.status !== 'done' && s.status !== 'approved' && s.status !== 'completed') {
+          s.status    = 'done';
+          s.actualEnd = s.actualEnd || today;
+        }
+      });
+    }
+
     // Link to customer order if opened from Customer Orders tab
     if (wasNew && window._pendingCOLink) {
       linkCOToOrder(order.id, window._pendingCOLink);
