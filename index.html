@@ -3776,10 +3776,12 @@ function getAllTasks() {
   const tasks = [];
 
   orders.forEach(o => {
-    if (!isMyOrder(o)) return; // respect user filter
+    if (!isMyOrder(o)) return;
+    if (orderStatus(o) === 'done') return; // skip completed orders
 
     if (o.multiStage) {
       stagesOf(o.id).forEach(s => {
+        if (s.status === 'done' || s.status === 'approved' || s.status === 'completed' || s.actualEnd) return;
         tasks.push({
           orderId:    o.id,
           part:       o.part,
