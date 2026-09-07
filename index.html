@@ -2220,6 +2220,7 @@ async function parseCSV(text, fname) {
         ci: ex>=0 ? orders[ex].ci : (orderCounter-1)%COLORS.length, multiStage:ex>=0?orders[ex].multiStage:false, status:'active', notes:ex>=0?orders[ex].notes:'',
         teamMembers:ex>=0?orders[ex].teamMembers:'', planned:ex>=0?orders[ex].planned:false};
       if (ex >= 0) { orders[ex]=order; updated++; } else { orders.push(order); orderCounter++; added++; }
+      console.log('[IMPORT] order:', order.id, 'manualStatus:', order.manualStatus, 'actualEnd:', order.actualEnd);
       toSave.push(order);
     }
 
