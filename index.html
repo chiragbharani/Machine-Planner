@@ -384,11 +384,11 @@ tr:hover td{background:rgba(255,255,255,0.02)}
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
       <div>
-        <div class="section-title" style="margin-bottom:12px">Import from CSV</div>
+        <div class="section-title" style="margin-bottom:12px">Import from CSV or Excel</div>
         <div class="drop-zone" id="drop-zone" onclick="document.getElementById('csv-inp').click()" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="onDrop(event)">
           <p>Click or drag &amp; drop your CSV file</p><small>Existing Order IDs will be updated</small>
         </div>
-        <input type="file" id="csv-inp" accept=".csv" style="display:none" onchange="onFileSelect(event)"/>
+        <input type="file" id="csv-inp" accept=".csv,.xlsx,.xls" style="display:none" onchange="onFileSelect(event)"/>
         <button class="btn btn-blue" onclick="document.getElementById('csv-inp').click()">&#8593; Choose CSV File</button>
         <div id="import-result" style="margin-top:12px;font-size:12px;display:none"></div>
       </div>
@@ -2116,13 +2116,44 @@ function dlCSV(rows, name) {
   a.download = name; a.click();
 }
 
-const onFileSelect = e => { const f = e.target.files[0]; if (f) readCSV(f); e.target.value = ''; };
+const onFileSelect = e => {
+  const f = e.target.files[0]; if (!f) return;
+  if (f.name.endsWith('.xlsx') || f.name.endsWith('.xls')) readXLSX(f);
+  else readCSV(f);
+  e.target.value = '';
+};
 function onDrop(e) {
   e.preventDefault(); document.getElementById('drop-zone').classList.remove('over');
   const f = e.dataTransfer.files[0];
-  if (f && f.name.endsWith('.csv')) readCSV(f); else toast('Please drop a .csv file','error');
+  if (f && (f.name.endsWith('.csv'))) readCSV(f);
+  else if (f && (f.name.endsWith('.xlsx')||f.name.endsWith('.xls'))) readXLSX(f);
+  else toast('Please drop a .csv or .xlsx file','error');
 }
 function readCSV(file) { const r = new FileReader(); r.onload = e => parseCSV(e.target.result, file.name); r.readAsText(file); }
+
+function readXLSX(file) {
+  // Dynamically load SheetJS if not already loaded
+  const load = cb => {
+    if (window.XLSX) { cb(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    s.onload = cb;
+    document.head.appendChild(s);
+  };
+  load(() => {
+    const r = new FileReader();
+    r.onload = e => {
+      try {
+        const wb = XLSX.read(e.target.result, {type:'binary', cellDates:true});
+        const ws = wb.Sheets[wb.SheetNames[0]]; // first sheet
+        // Convert to CSV then reuse parseCSV
+        const csv = XLSX.utils.sheet_to_csv(ws);
+        parseCSV(csv, file.name);
+      } catch(err) { toast('Excel read failed: '+err.message,'error'); }
+    };
+    r.readAsBinaryString(file);
+  });
+}
 
 function parseCSVLine(line) {
   const out = []; let cur = '', inQ = false;
@@ -2179,12 +2210,15 @@ async function parseCSV(text, fname) {
       const pctR     = idx['progress %'] !== undefined ? parseInt(row[idx['progress %']]) : NaN;
       const manualPct = isNaN(pctR) ? null : Math.min(100, Math.max(0, pctR));
       const priority = ['Critical','High','Normal','Low'].includes(row[idx['priority']]||'') ? row[idx['priority']] : 'Normal';
-      const manualStatus = ['not_started','running','completed'].includes(row[idx['status']]||'') ? row[idx['status']] : 'running';
+      const rawStatus = (row[idx['status']]||'').trim().toLowerCase().replace(/\s+/g,'_');
+      const manualStatus = ['not_started','running','completed'].includes(rawStatus) ? rawStatus : (rawStatus==='complete'?'completed': rawStatus==='done'?'completed' : 'running');
       const oid = idx['order id'] !== undefined && row[idx['order id']] ? row[idx['order id']] : 'ORD-' + String(orderCounter).padStart(3,'0');
 
       const ex = orders.findIndex(o => String(o.id).trim() === oid.trim());
-      const order = {id:oid, part:pn, qty, owner, machine:mid, start:stN, end:enN, dispatchDate, actualEnd:ae, manualPct, priority, category, manualStatus,
-        ci: ex>=0 ? orders[ex].ci : (orderCounter-1)%COLORS.length, multiStage:false, status:'active', notes:''};
+      const finalAE = ae || (manualStatus==='completed' && !ae ? TODAY : '');
+      const order = {id:oid, part:pn, qty, owner, machine:mid, start:stN, end:enN, dispatchDate, actualEnd:finalAE, manualPct, priority, category, manualStatus,
+        ci: ex>=0 ? orders[ex].ci : (orderCounter-1)%COLORS.length, multiStage:ex>=0?orders[ex].multiStage:false, status:'active', notes:ex>=0?orders[ex].notes:'',
+        teamMembers:ex>=0?orders[ex].teamMembers:'', planned:ex>=0?orders[ex].planned:false};
       if (ex >= 0) { orders[ex]=order; updated++; } else { orders.push(order); orderCounter++; added++; }
       toSave.push(order);
     }
