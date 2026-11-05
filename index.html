@@ -2026,7 +2026,8 @@ async function saveOrder() {
     actualEnd: normaliseDate(actualEnd) || actualEnd,
     manualPct, priority, category, manualStatus, planned, dispatchDate: normaliseDate(dispatchDate)||dispatchDate,
     ci: editId ? (orders.find(x => String(x.id).trim()===String(editId).trim())?.ci || 0) : ((orderCounter-1) % COLORS.length),
-    multiStage, status:'active', notes
+    multiStage, status:'active', notes,
+    prepDone: editId ? (orders.find(x => String(x.id).trim()===String(editId).trim())?.prepDone || '') : '|'
   };
 
   try {
@@ -3905,6 +3906,57 @@ function updateTasksDot() {
   dot.className = 'bdot' + (overdue > 0 ? ' show' : '');
 }
 
+// ── Order preparation checklist ───────────────────────────
+const PREP_ITEMS = ['Drawings ready','Tools','Gauges','Raw Material','Program & Machine Plan'];
+function prepSet(o) { return (o.prepDone||'').split('|').filter(x=>x!=='').map(Number); }
+
+function renderPrepChecklists(fOwner, fSearch) {
+  const list = orders.filter(o => {
+    if (!o.prepDone || o.prepDone.charAt(0) !== '|') return false; // only orders created with a checklist
+    if (!isMyOrder(o) || orderStatus(o) === 'done') return false;
+    if (prepSet(o).length >= PREP_ITEMS.length) return false;      // all prepared
+    if (fOwner && o.owner !== fOwner) return false;
+    if (fSearch && !(o.part.toLowerCase().includes(fSearch) || o.id.toLowerCase().includes(fSearch))) return false;
+    return true;
+  });
+  if (!list.length) return '';
+  const byOwner = {};
+  list.forEach(o => { (byOwner[o.owner || 'Unassigned'] = byOwner[o.owner || 'Unassigned'] || []).push(o); });
+  return '<div style="font-size:12px;font-weight:600;color:var(--text2);margin:0 0 8px">&#128203; Order preparation checklists</div>' +
+    Object.entries(byOwner).map(([owner, os]) =>
+      '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);margin-bottom:14px;overflow:hidden">' +
+        '<div style="padding:10px 14px;background:var(--bg3);border-bottom:1px solid var(--border);font-size:13px;font-weight:600">' +
+          (owner.includes('@') ? owner.split('@')[0] : owner) + ' <span style="font-weight:400;color:var(--text3);font-size:11px">· ' + os.length + ' order' + (os.length!==1?'s':'') + ' to prepare</span></div>' +
+        os.map(o => {
+          const done = prepSet(o);
+          return '<div style="padding:10px 14px;border-bottom:1px solid var(--border)">' +
+            '<div style="font-size:12px;margin-bottom:6px"><span style="font-weight:600">' + o.part + '</span> · <span class="mono" style="font-size:11px;color:var(--text3)">' + o.id + '</span>' +
+            ' <span style="color:var(--text3);font-size:11px">· ' + done.length + '/' + PREP_ITEMS.length + (o.start ? ' · starts ' + dispFull(o.start) : '') + '</span></div>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:6px 18px">' +
+            PREP_ITEMS.map((n,i) =>
+              '<label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;' + (done.includes(i)?'color:var(--text3);text-decoration:line-through':'') + '">' +
+              '<input type="checkbox" class="prep-chk" data-oid="' + o.id + '" data-idx="' + i + '"' + (done.includes(i)?' checked':'') + '> ' + n + '</label>'
+            ).join('') +
+            '</div></div>';
+        }).join('') +
+      '</div>').join('');
+}
+
+async function togglePrep(oid, idx, on) {
+  const o = orders.find(x => String(x.id).trim() === String(oid).trim());
+  if (!o) return;
+  const set = new Set(prepSet(o));
+  if (on) set.add(idx); else set.delete(idx);
+  o.prepDone = '|' + [...set].sort((a,b)=>a-b).join('|') + (set.size ? '|' : '');
+  renderTasksTab();
+  try { await call('savePrepChecklist', {orderId:o.id, prepDone:o.prepDone}); }
+  catch(e) { toast('Sync error','error'); }
+}
+document.addEventListener('change', function(e) {
+  const c = e.target.closest && e.target.closest('.prep-chk');
+  if (c) togglePrep(c.dataset.oid, Number(c.dataset.idx), c.checked);
+});
+
 function renderTasksTab() {
   populateTaskOwnerFilter();
 
@@ -3941,8 +3993,9 @@ function renderTasksTab() {
   if (countEl) countEl.textContent = tasks.length + ' task' + (tasks.length!==1?'s':'');
 
   const body = document.getElementById('tasks-body');
+  const prepHtml = (fStatus==='done') ? '' : renderPrepChecklists(fOwner, fSearch);
   if (!tasks.length) {
-    body.innerHTML = '<div style="padding:32px;text-align:center;color:var(--text3);background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg)">&#9989; No tasks match the current filter</div>';
+    body.innerHTML = prepHtml + '<div style="padding:32px;text-align:center;color:var(--text3);background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg)">&#9989; No tasks match the current filter</div>';
     return;
   }
 
@@ -3953,7 +4006,7 @@ function renderTasksTab() {
     (byAssignee[key] = byAssignee[key] || []).push(t);
   });
 
-  body.innerHTML = Object.entries(byAssignee).map(([assignee, atasks]) => {
+  body.innerHTML = prepHtml + Object.entries(byAssignee).map(([assignee, atasks]) => {
     const displayName = assignee.includes('@') ? assignee.split('@')[0] + ' <span style="color:var(--text3);font-size:10px">' + assignee + '</span>' : assignee;
     const overdueCount = atasks.filter(t => taskDueStatus(t) === 'overdue').length;
     const dueCount     = atasks.filter(t => taskDueStatus(t) === 'duetoday').length;
@@ -4225,6 +4278,13 @@ async function sendChatMsg() {
 
 const saved = localStorage.getItem('mpSheetUrl');
 if (saved) { SHEET_URL = saved; launchApp(); }
+
+// ── Tabs temporarily hidden from header (remove an id from this list to restore it) ──
+const HIDDEN_TABS = ['production','aiplanning','chat'];
+document.querySelectorAll('.tab').forEach(b => {
+  const m = (b.getAttribute('onclick')||'').match(/switchTab\('([^']+)'/);
+  if (m && HIDDEN_TABS.includes(m[1])) b.style.display = 'none';
+});
 </script>
 </body>
 </html>
