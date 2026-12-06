@@ -454,9 +454,9 @@ tr:hover td{background:rgba(255,255,255,0.02)}
         </div>
       </div>
       <div style="margin-bottom:12px">
-        <div style="font-size:11px;color:var(--text3);margin-bottom:4px">Admin / Manager Emails <span style="font-size:10px">(see all orders — comma separated)</span></div>
-        <input id="admin-emails-inp" placeholder="e.g. chirag@gmail.com, kishan@gmail.com" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:13px;font-family:'IBM Plex Sans',sans-serif;outline:none"/>
-        <div style="font-size:11px;color:var(--text3);margin-top:4px">These emails see everything regardless of order assignment.</div>
+        <div style="font-size:11px;color:var(--text3);margin-bottom:4px">Admin (fixed — set in the Apps Script)</div>
+        <div id="admin-emails-inp" style="padding:8px 12px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text2);font-size:13px">loading…</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:4px">Only this email sees all orders and tasks. Everyone else sees only their own.</div>
       </div>
       <button class="btn btn-green btn-sm" onclick="saveUserIdentity()">Save Identity</button>
       <div id="identity-status" style="font-size:12px;margin-top:8px;color:var(--green)"></div>
@@ -1115,6 +1115,7 @@ async function syncNow(silent = false) {
     dailyProduction = d.dailyProduction || [];
     vendors         = d.vendors || [];
     dailyTasks      = d.dailyTasks || [];
+    if (d.adminEmail) { adminEmails = [String(d.adminEmail).trim()]; try { localStorage.setItem('mpAdminEmails', adminEmails[0]); } catch(e){} }
     updateCODot();
     orderCounter   = orders.length  ? Math.max(...orders.map(o  => parseInt(o.id.replace(/\D/g,''))||0))+1  : 1;
     machineCounter = machines.length? Math.max(...machines.map(m => parseInt(m.id.replace(/\D/g,''))||0))+1 : 1;
@@ -3843,7 +3844,7 @@ function onStageTypeChange(fid, type) {
 
 let dailyTasks = [];
 function escT(x) { return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-function dtMine(t) { return isAdmin() || !userEmail || String(t.assignee).toLowerCase() === userEmail.toLowerCase(); }
+function dtMine(t) { return isAdmin() || (!!userEmail && String(t.assignee).toLowerCase() === userEmail.toLowerCase()); }
 function dtDue(t) {
   if (t.status === 'done') return 'done';
   if (!t.date) return 'open';
@@ -4036,13 +4037,13 @@ let userEmail  = localStorage.getItem('mpUserEmail')  || '';
 let adminEmails = (localStorage.getItem('mpAdminEmails') || '').split(',').map(e=>e.trim()).filter(Boolean);
 
 function isAdmin() {
-  if (!userEmail) return true; // no identity set — show everything
+  if (!userEmail) return false; // no identity set — admin is fixed in the Apps Script, so no email = no access
   return adminEmails.some(e => e.toLowerCase() === userEmail.toLowerCase());
 }
 
 function isMyOrder(o) {
   if (isAdmin()) return true;
-  if (!userEmail) return true;
+  if (!userEmail) return false;
   const email = userEmail.toLowerCase();
   if ((o.owner||'').toLowerCase() === email) return true;
   // Check team members
@@ -4053,17 +4054,14 @@ function isMyOrder(o) {
 function saveUserIdentity() {
   const name   = document.getElementById('user-name-inp').value.trim();
   const email  = document.getElementById('user-email-inp').value.trim().toLowerCase();
-  const admins = document.getElementById('admin-emails-inp').value.trim();
   if (!email) { toast('Please enter your email','error'); return; }
   if (!email.includes('@')) { toast('Enter a valid email','error'); return; }
 
   userName    = name || email.split('@')[0];
   userEmail   = email;
-  adminEmails = admins.split(',').map(e=>e.trim()).filter(Boolean);
 
   localStorage.setItem('mpUserName',    userName);
   localStorage.setItem('mpUserEmail',   userEmail);
-  localStorage.setItem('mpAdminEmails', admins);
 
   updateUserPill();
   renderAll();
@@ -4098,7 +4096,7 @@ function loadUserIdentity() {
   const adminInp = document.getElementById('admin-emails-inp');
   if (nameInp)  nameInp.value  = userName;
   if (emailInp) emailInp.value = userEmail;
-  if (adminInp) adminInp.value = adminEmails.join(', ');
+  if (adminInp) adminInp.textContent = adminEmails.join(', ') || '(loads after first sync)';
   updateUserPill();
 }
 
