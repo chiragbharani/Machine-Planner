@@ -413,6 +413,13 @@ tr:hover td{background:rgba(255,255,255,0.02)}
     <div class="section-head"><span class="section-title">Manage Machines</span><span style="font-size:12px;color:var(--text3)">Changes sync to all team members</span></div>
     <div class="machines-grid" id="machines-grid"></div>
     <button class="add-m-btn" onclick="addMachine()">+ Add New Machine</button>
+    <div style="margin-top:14px;padding:14px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg)">
+      <div style="font-size:13px;font-weight:600;margin-bottom:4px">Import machine list</div>
+      <div style="font-size:12px;color:var(--text3);margin-bottom:10px">Excel or CSV with columns <b>Machine Name</b>, <b>Type</b>, <b>Vendor / Location</b>. Existing machines (same name) are updated, new ones are added.</div>
+      <input type="file" id="machine-file" accept=".csv,.xlsx,.xls" style="display:none" onchange="importMachines(event)"/>
+      <button class="btn btn-sm btn-primary" onclick="document.getElementById('machine-file').click()">&#8593; Upload machine list</button>
+      <button class="btn btn-sm" onclick="downloadMachineTemplate()">&#8595; Download template</button>
+    </div>
   </div>
 </div>
 
@@ -658,24 +665,42 @@ tr:hover td{background:rgba(255,255,255,0.02)}
 <div id="tab-tasks" style="display:none">
   <div class="section" style="padding-top:8px">
     <div class="section-head">
-      <span class="section-title">&#9989; Tasks</span>
-      <span style="font-size:12px;color:var(--text3)">All open stages across orders — grouped by assignee</span>
+      <span class="section-title">&#9989; Daily Tasks</span>
+      <span style="font-size:12px;color:var(--text3)">Assign day-to-day activities &mdash; the person is emailed and ticks them off here</span>
+    </div>
+
+    <!-- Add task -->
+    <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:14px;margin-bottom:14px">
+      <div style="display:grid;grid-template-columns:2fr 2fr 1fr;gap:8px;margin-bottom:8px">
+        <input id="dt-title" placeholder="Task / activity (one per line to add several)" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px"/>
+        <input id="dt-assignee" list="dt-people" placeholder="Assign to (email; comma for several)" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px"/>
+        <input id="dt-date" type="date" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px"/>
+      </div>
+      <datalist id="dt-people"></datalist>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input id="dt-notes" placeholder="Notes (optional)" style="flex:1;padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px"/>
+        <button class="btn btn-sm btn-primary" id="dt-add-btn" onclick="addDailyTasks()">+ Add &amp; email</button>
+      </div>
     </div>
 
     <!-- Filter bar -->
     <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
-      <select id="tasks-filter-owner" onchange="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px;outline:none;min-width:160px">
-        <option value="">All Assignees</option>
+      <select id="tasks-filter-owner" onchange="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px">
+        <option value="">All People</option>
       </select>
-      <select id="tasks-filter-status" onchange="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px;outline:none">
+      <select id="tasks-filter-status" onchange="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px">
         <option value="open" selected>Open only</option>
         <option value="">All statuses</option>
         <option value="done">Completed</option>
         <option value="overdue">Overdue</option>
-        <option value="duetoday">Due Today</option>
-        <option value="due7">Due in 7 days</option>
       </select>
-      <input id="tasks-search" placeholder="Search part / order / stage..." oninput="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px;outline:none;min-width:200px"/>
+      <select id="tasks-filter-date" onchange="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px">
+        <option value="">Any date</option>
+        <option value="today">Today</option>
+        <option value="week">Next 7 days</option>
+        <option value="past">Past / overdue</option>
+      </select>
+      <input id="tasks-search" placeholder="Search tasks..." oninput="renderTasksTab()" style="padding:6px 10px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:12px"/>
       <button class="btn btn-sm" onclick="clearTaskFilters()">&#10005; Clear</button>
       <span id="tasks-count" style="font-size:12px;color:var(--text3)"></span>
     </div>
@@ -1089,6 +1114,7 @@ async function syncNow(silent = false) {
     customerOrders  = d.customerOrders || [];
     dailyProduction = d.dailyProduction || [];
     vendors         = d.vendors || [];
+    dailyTasks      = d.dailyTasks || [];
     updateCODot();
     orderCounter   = orders.length  ? Math.max(...orders.map(o  => parseInt(o.id.replace(/\D/g,''))||0))+1  : 1;
     machineCounter = machines.length? Math.max(...machines.map(m => parseInt(m.id.replace(/\D/g,''))||0))+1 : 1;
@@ -1681,6 +1707,8 @@ function renderMachines() {
       '<input class="mc-inp" value="' + m.name + '" data-mid="' + m.id + '" oninput="updateMachine(this.dataset.mid,this.dataset.field,this.value)" data-field="name" placeholder="e.g. CNC-1"/>' +
       '<div class="mc-lbl">Machine Type</div>' +
       '<input class="mc-inp" value="' + m.type + '" data-mid="' + m.id + '" oninput="updateMachine(this.dataset.mid,this.dataset.field,this.value)" data-field="type" placeholder="e.g. CNC Mill"/>' +
+      '<div class="mc-lbl">Vendor / Location</div>' +
+      '<input class="mc-inp" value="' + escT(m.location||'') + '" data-mid="' + m.id + '" oninput="updateMachine(this.dataset.mid,this.dataset.field,this.value)" data-field="location" placeholder="In-house, or vendor name / place"/>' +
       '<div class="mc-lbl">Reason (if unavailable)</div>' +
       '<input class="mc-inp" value="' + (m.reason||'') + '" data-mid="' + m.id + '" oninput="updateMachine(this.dataset.mid,this.dataset.field,this.value)" data-field="reason" placeholder="e.g. Under maintenance" style="margin-bottom:8px"/>' +
       '<label style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:var(--radius);cursor:pointer;border:1px solid ' + (isUnavailM2?'rgba(255,95,95,0.4)':'var(--border)') + ';background:' + (isUnavailM2?'var(--red-dim)':'var(--bg3)') + '">' +
@@ -3813,88 +3841,34 @@ function onStageTypeChange(fid, type) {
 // ── TASKS TAB ─────────────────────────────────────────────
 // Shows all open stages across all orders, filterable by assignee
 
-function getAllTasks() {
-  const tasks = [];
-
-  orders.forEach(o => {
-    if (!isMyOrder(o)) return;
-    if (orderStatus(o) === 'done') return; // skip completed orders
-
-    if (o.multiStage) {
-      stagesOf(o.id).forEach(s => {
-        if (s.status === 'done' || s.status === 'approved' || s.status === 'completed' || s.actualEnd) return;
-        tasks.push({
-          orderId:    o.id,
-          part:       o.part,
-          category:   o.category || '',
-          priority:   o.priority || 'Normal',
-          orderOwner: o.owner || '',
-          stageId:    s.id,
-          stageName:  s.name || '',
-          seq:        s.seq || 1,
-          assignee:   s.assignee || o.owner || '',
-          machine:    s.machine || '',
-          start:      s.start || '',
-          end:        s.end || '',
-          deadline:   s.deadline || o.dispatchDate || '',
-          status:     s.status || 'pending',
-          stageType:  s.stageType || 'internal',
-          vendorIds:  s.vendorIds || [],
-          approvalRequired: s.approvalRequired || false,
-          isStage:    true
-        });
-      });
-    } else {
-      // Simple order — treat the order itself as a task
-      tasks.push({
-        orderId:    o.id,
-        part:       o.part,
-        category:   o.category || '',
-        priority:   o.priority || 'Normal',
-        orderOwner: o.owner || '',
-        stageId:    '',
-        stageName:  '',
-        seq:        0,
-        assignee:   o.owner || '',
-        machine:    o.machine || '',
-        start:      o.start || '',
-        end:        o.end || '',
-        deadline:   o.dispatchDate || '',
-        status:     o.manualStatus || 'pending',
-        stageType:  'internal',
-        vendorIds:  [],
-        approvalRequired: false,
-        isStage:    false
-      });
-    }
-  });
-
-  return tasks;
-}
-
-function taskDueStatus(task) {
-  if (task.status === 'done' || task.status === 'approved' || task.status === 'completed') return 'done';
-  if (!task.deadline) return 'open';
-  if (task.deadline < TODAY) return 'overdue';
-  if (task.deadline === TODAY) return 'duetoday';
-  const d = diffDays(TODAY, task.deadline);
-  if (d <= 7) return 'due7';
+let dailyTasks = [];
+function escT(x) { return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function dtMine(t) { return isAdmin() || !userEmail || String(t.assignee).toLowerCase() === userEmail.toLowerCase(); }
+function dtDue(t) {
+  if (t.status === 'done') return 'done';
+  if (!t.date) return 'open';
+  if (t.date < TODAY) return 'overdue';
+  if (t.date === TODAY) return 'today';
   return 'open';
 }
 
 function populateTaskOwnerFilter() {
   const sel = document.getElementById('tasks-filter-owner'); if (!sel) return;
   const cur = sel.value;
-  const all = getAllTasks();
-  const assignees = [...new Set(all.map(t => t.assignee).filter(Boolean))].sort();
-  sel.innerHTML = '<option value="">All Assignees</option>' +
-    assignees.map(a => '<option value="' + a + '">' + (a.includes('@') ? a.split('@')[0] : a) + ' (' + a + ')</option>').join('');
+  const people = [...new Set(dailyTasks.filter(dtMine).map(t => t.assignee).filter(Boolean))].sort();
+  sel.innerHTML = '<option value="">All People</option>' + people.map(a => '<option value="' + escT(a) + '">' + escT(a.includes('@') ? a.split('@')[0] : a) + '</option>').join('');
   sel.value = cur;
+  const dl = document.getElementById('dt-people');
+  if (dl) {
+    const known = new Set([...(adminEmails||[]), ...dailyTasks.map(t=>t.assignee), ...orders.flatMap(o => [o.owner, ...(o.teamMembers||'').split(',')]).map(x=>(x||'').trim())]);
+    dl.innerHTML = [...known].filter(x => x.includes('@')).sort().map(x => '<option value="' + escT(x) + '">').join('');
+  }
 }
 
 function clearTaskFilters() {
   document.getElementById('tasks-filter-owner').value = '';
   document.getElementById('tasks-filter-status').value = 'open';
+  document.getElementById('tasks-filter-date').value = '';
   document.getElementById('tasks-search').value = '';
   renderTasksTab();
 }
@@ -3902,9 +3876,53 @@ function clearTaskFilters() {
 function updateTasksDot() {
   const dot = document.getElementById('tasks-dot');
   if (!dot) return;
-  const overdue = getAllTasks().filter(t => taskDueStatus(t) === 'overdue').length;
+  const overdue = dailyTasks.filter(t => dtMine(t) && dtDue(t) === 'overdue').length;
   dot.className = 'bdot' + (overdue > 0 ? ' show' : '');
 }
+
+async function addDailyTasks() {
+  const titles = document.getElementById('dt-title').value.split('\n').map(x=>x.trim()).filter(Boolean);
+  const who = document.getElementById('dt-assignee').value.split(/[,;]/).map(x=>x.trim()).filter(Boolean);
+  const date = document.getElementById('dt-date').value || TODAY;
+  const notes = document.getElementById('dt-notes').value.trim();
+  if (!titles.length) { toast('Enter a task','error'); return; }
+  if (!who.length)    { toast('Enter who it is for (email)','error'); return; }
+  if (who.some(w => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(w))) { toast('Use valid email addresses so the task can be mailed','error'); return; }
+  const base = Date.now();
+  const list = []; let n = 0;
+  who.forEach(w => titles.forEach(t => list.push({id:'T'+base+'-'+(n++), title:t, assignee:w, date, notes, status:'open', doneAt:'', createdBy: userEmail||userName||'', createdAt:TODAY})));
+  const btn = document.getElementById('dt-add-btn'); btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    const r = await call('saveDailyTasks', {tasks:list, createdBy: userEmail||userName||''});
+    if (r && r.error) throw new Error(r.error);
+    dailyTasks = dailyTasks.concat(list);
+    document.getElementById('dt-title').value = ''; document.getElementById('dt-notes').value = '';
+    toast(list.length + ' task' + (list.length>1?'s':'') + ' added' + (r && r.emailed ? ' · ' + r.emailed + ' email' + (r.emailed>1?'s':'') + ' sent' : ''));
+    renderTasksTab(); updateTasksDot();
+  } catch(e) { toast('Could not save task: ' + (e.message||e),'error'); }
+  btn.disabled = false; btn.textContent = '+ Add & email';
+}
+
+async function setTaskDone(id, done) {
+  const t = dailyTasks.find(x => x.id === id); if (!t) return;
+  t.status = done ? 'done' : 'open'; t.doneAt = done ? TODAY : '';
+  renderTasksTab(); updateTasksDot();
+  try { await call('setDailyTaskStatus', {id, status:t.status}); } catch(e) { toast('Sync error','error'); }
+}
+async function removeDailyTask(id) {
+  if (!confirm('Delete this task?')) return;
+  dailyTasks = dailyTasks.filter(x => x.id !== id);
+  renderTasksTab(); updateTasksDot();
+  try { await call('deleteDailyTask', {id}); } catch(e) { toast('Sync error','error'); }
+}
+document.addEventListener('change', function(e) {
+  const c = e.target.closest && e.target.closest('.dt-chk');
+  if (c) setTaskDone(c.dataset.id, c.checked);
+});
+document.addEventListener('click', function(e) {
+  const d = e.target.closest && e.target.closest('.dt-del');
+  if (d) removeDailyTask(d.dataset.id);
+});
 
 // ── Order preparation checklist ───────────────────────────
 const PREP_ITEMS = ['Drawings ready','Tools','Gauges','Raw Material','Program & Machine Plan'];
@@ -3959,35 +3977,24 @@ document.addEventListener('change', function(e) {
 
 function renderTasksTab() {
   populateTaskOwnerFilter();
-
   const fOwner  = document.getElementById('tasks-filter-owner')?.value  || '';
-  const fStatus = document.getElementById('tasks-filter-status')?.value || 'open';
+  const fStatus = document.getElementById('tasks-filter-status')?.value || '';
+  const fDate   = document.getElementById('tasks-filter-date')?.value   || '';
   const fSearch = (document.getElementById('tasks-search')?.value || '').toLowerCase().trim();
+  const dd = document.getElementById('dt-date'); if (dd && !dd.value) dd.value = TODAY;
 
-  let tasks = getAllTasks();
+  let tasks = dailyTasks.filter(dtMine);
+  if (fOwner)  tasks = tasks.filter(t => t.assignee === fOwner);
+  if (fSearch) tasks = tasks.filter(t => (t.title + ' ' + t.notes).toLowerCase().includes(fSearch));
+  if (fStatus === 'open')     tasks = tasks.filter(t => t.status !== 'done');
+  else if (fStatus === 'done') tasks = tasks.filter(t => t.status === 'done');
+  else if (fStatus === 'overdue') tasks = tasks.filter(t => dtDue(t) === 'overdue');
+  if (fDate === 'today') tasks = tasks.filter(t => t.date === TODAY);
+  else if (fDate === 'week') tasks = tasks.filter(t => t.date >= TODAY && t.date <= addDays(TODAY, 7));
+  else if (fDate === 'past') tasks = tasks.filter(t => t.date && t.date < TODAY);
 
-  // Apply filters
-  if (fOwner) tasks = tasks.filter(t => t.assignee === fOwner);
-  if (fSearch) tasks = tasks.filter(t =>
-    t.part.toLowerCase().includes(fSearch) ||
-    t.orderId.toLowerCase().includes(fSearch) ||
-    t.stageName.toLowerCase().includes(fSearch));
-
-  if (fStatus === 'open')     tasks = tasks.filter(t => t.status !== 'done' && t.status !== 'approved' && t.status !== 'completed');
-  else if (fStatus === 'done') tasks = tasks.filter(t => t.status === 'done' || t.status === 'approved' || t.status === 'completed');
-  else if (fStatus === 'overdue')  tasks = tasks.filter(t => taskDueStatus(t) === 'overdue');
-  else if (fStatus === 'duetoday') tasks = tasks.filter(t => taskDueStatus(t) === 'duetoday');
-  else if (fStatus === 'due7')     tasks = tasks.filter(t => ['duetoday','due7'].includes(taskDueStatus(t)));
-
-  // Sort: overdue first, then by deadline, then priority
-  const priOrder = {Critical:-1, High:0, Normal:1, Low:2};
-  const dueOrder = {overdue:0, duetoday:1, due7:2, open:3, done:4};
-  tasks.sort((a, b) => {
-    const da = dueOrder[taskDueStatus(a)]??3, db = dueOrder[taskDueStatus(b)]??3;
-    if (da !== db) return da - db;
-    if (a.deadline && b.deadline) return a.deadline.localeCompare(b.deadline);
-    return (priOrder[a.priority]??1) - (priOrder[b.priority]??1);
-  });
+  const order = {overdue:0, today:1, open:2, done:3};
+  tasks.sort((a,b) => (order[dtDue(a)] - order[dtDue(b)]) || String(a.date).localeCompare(String(b.date)));
 
   const countEl = document.getElementById('tasks-count');
   if (countEl) countEl.textContent = tasks.length + ' task' + (tasks.length!==1?'s':'');
@@ -3998,77 +4005,28 @@ function renderTasksTab() {
     body.innerHTML = prepHtml + '<div style="padding:32px;text-align:center;color:var(--text3);background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg)">&#9989; No tasks match the current filter</div>';
     return;
   }
+  const byWho = {};
+  tasks.forEach(t => { (byWho[t.assignee || 'Unassigned'] = byWho[t.assignee || 'Unassigned'] || []).push(t); });
 
-  // Group by assignee
-  const byAssignee = {};
-  tasks.forEach(t => {
-    const key = t.assignee || 'Unassigned';
-    (byAssignee[key] = byAssignee[key] || []).push(t);
-  });
-
-  body.innerHTML = prepHtml + Object.entries(byAssignee).map(([assignee, atasks]) => {
-    const displayName = assignee.includes('@') ? assignee.split('@')[0] + ' <span style="color:var(--text3);font-size:10px">' + assignee + '</span>' : assignee;
-    const overdueCount = atasks.filter(t => taskDueStatus(t) === 'overdue').length;
-    const dueCount     = atasks.filter(t => taskDueStatus(t) === 'duetoday').length;
-
-    const rows = atasks.map(t => {
-      const due = taskDueStatus(t);
-      const mName = machines.find(m=>m.id===t.machine)?.name || '';
-      const vNames = (t.vendorIds||[]).map(vid => vendors.find(v=>v.id===vid)?.name||vid).join(', ');
-
-      const dueBadge =
-        due === 'overdue'  ? '<span class="badge" style="background:var(--red-dim);color:var(--red)">&#9888; Overdue</span>' :
-        due === 'duetoday' ? '<span class="badge" style="background:var(--amber-dim);color:var(--amber)">&#128197; Due Today</span>' :
-        due === 'due7'     ? '<span class="badge" style="background:var(--blue-dim);color:var(--blue)">Due in ' + diffDays(TODAY, t.deadline) + 'd</span>' :
-        due === 'done'     ? '<span class="badge badge-done">&#9989; Done</span>' : '';
-
-      const priBadge =
-        t.priority === 'Critical' ? '<span class="badge" style="background:var(--red-dim);color:var(--red);font-size:10px">&#128680; Critical</span>' :
-        t.priority === 'High'     ? '<span class="badge badge-high" style="font-size:10px">High</span>' : '';
-
-      const typeBadge =
-        t.stageType === 'outsourced' ? '<span class="badge" style="background:var(--purple-dim);color:var(--purple);font-size:10px">&#127970; Outsourced</span>' :
-        t.stageType === 'purchase'   ? '<span class="badge" style="background:var(--amber-dim);color:var(--amber);font-size:10px">&#128230; Purchase</span>' : '';
-
-      const isDone = due === 'done';
-
-      return '<div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start;padding:12px 14px;border-bottom:1px solid var(--border);' + (isDone?'opacity:0.5':'') + (due==='overdue'?'background:rgba(255,95,95,0.03)':due==='duetoday'?'background:rgba(245,166,35,0.03)':'') + '">' +
-        // Left: task info
-        '<div>' +
-          '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap">' +
-            (t.isStage ?
-              '<span style="font-size:13px;font-weight:600">' + t.stageName + '</span>' +
-              '<span style="font-size:11px;color:var(--text3)">Stage ' + t.seq + '</span>' :
-              '<span style="font-size:13px;font-weight:600">' + t.part + '</span>') +
-            priBadge + typeBadge +
-          '</div>' +
-          '<div style="font-size:12px;color:var(--text2);margin-bottom:4px">' +
-            '<span style="font-weight:500">' + t.part + '</span>' +
-            ' · <span class="mono" style="font-size:11px;color:var(--text3)">' + t.orderId + '</span>' +
-            (mName ? ' · &#9881; ' + mName : '') +
-            (vNames ? ' · &#127970; ' + vNames : '') +
-          '</div>' +
-          '<div style="display:flex;gap:14px;font-size:11px;color:var(--text3)">' +
-            (t.start ? '<span>Start: ' + dispFull(t.start) + '</span>' : '') +
-            (t.end   ? '<span>Planned end: ' + dispFull(t.end) + '</span>' : '') +
-            (t.deadline ? '<span style="color:' + (due==='overdue'?'var(--red)':due==='duetoday'?'var(--amber)':'var(--text3)') + ';font-weight:' + (due==='overdue'||due==='duetoday'?'600':'400') + '">Deadline: ' + dispFull(t.deadline) + '</span>' : '') +
-          '</div>' +
-        '</div>' +
-        // Right: badges + open button
-        '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">' +
-          dueBadge +
-          '<button class="btn btn-sm tasks-open-btn" data-oid="' + t.orderId + '">Open Order</button>' +
-        '</div>' +
-      '</div>';
+  body.innerHTML = prepHtml + Object.entries(byWho).map(([who, ts]) => {
+    const od = ts.filter(t => dtDue(t) === 'overdue').length;
+    const open = ts.filter(t => t.status !== 'done').length;
+    const rows = ts.map(t => {
+      const due = dtDue(t);
+      const badge =
+        due === 'overdue' ? '<span class="badge" style="background:var(--red-dim);color:var(--red)">&#9888; Overdue</span>' :
+        due === 'today'   ? '<span class="badge" style="background:var(--amber-dim);color:var(--amber)">&#128197; Today</span>' :
+        due === 'done'    ? '<span class="badge badge-done">&#9989; Done' + (t.doneAt ? ' ' + dispFull(t.doneAt) : '') + '</span>' : '';
+      return '<div style="display:flex;align-items:flex-start;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border);' + (due==='done'?'opacity:0.55':'') + '">' +
+        '<input type="checkbox" class="dt-chk" data-id="' + escT(t.id) + '"' + (t.status==='done'?' checked':'') + ' style="margin-top:3px;width:16px;height:16px;accent-color:var(--green)">' +
+        '<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:500;' + (due==='done'?'text-decoration:line-through':'') + '">' + escT(t.title) + '</div>' +
+        '<div style="font-size:11px;color:var(--text3);margin-top:2px">Due ' + (t.date ? dispFull(t.date) : '—') + (t.createdBy ? ' · by ' + escT(t.createdBy.split('@')[0]) : '') + (t.notes ? ' · ' + escT(t.notes) : '') + '</div></div>' +
+        badge + '<button class="btn btn-sm btn-red dt-del" data-id="' + escT(t.id) + '" title="Delete">&#10005;</button></div>';
     }).join('');
-
     return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);margin-bottom:14px;overflow:hidden">' +
-      '<div style="padding:12px 14px;background:var(--bg3);display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border)">' +
-        '<div style="width:32px;height:32px;border-radius:50%;background:var(--green-dim);color:var(--green);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">' + (assignee==='Unassigned'?'?':assignee.charAt(0).toUpperCase()) + '</div>' +
-        '<div style="flex:1"><div style="font-size:13px;font-weight:600">' + displayName + '</div><div style="font-size:11px;color:var(--text3)">' + atasks.length + ' task' + (atasks.length!==1?'s':'') + (overdueCount?' · <span style="color:var(--red)">' + overdueCount + ' overdue</span>':'') + (dueCount?' · <span style="color:var(--amber)">' + dueCount + ' due today</span>':'') + '</div></div>' +
-      '</div>' +
-      rows +
-    '</div>';
+      '<div style="padding:10px 14px;background:var(--bg3);border-bottom:1px solid var(--border);font-size:13px;font-weight:600">' +
+        escT(who.includes('@') ? who.split('@')[0] : who) + ' <span style="font-weight:400;color:var(--text3);font-size:11px">' + escT(who.includes('@') ? who : '') + ' · ' + open + ' open' + (od ? ' · <span style="color:var(--red)">' + od + ' overdue</span>' : '') + '</span></div>' +
+      rows + '</div>';
   }).join('');
 }
 
@@ -4279,8 +4237,62 @@ async function sendChatMsg() {
 const saved = localStorage.getItem('mpSheetUrl');
 if (saved) { SHEET_URL = saved; launchApp(); }
 
+// ── Machine list import (Excel / CSV) ─────────────────────
+function loadXLSXLib(cb) {
+  if (window.XLSX) return cb();
+  const sc = document.createElement('script');
+  sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  sc.onload = cb; sc.onerror = () => toast('Could not load the Excel reader (check internet)','error');
+  document.head.appendChild(sc);
+}
+function downloadMachineTemplate() {
+  const csv = 'Machine Name,Type,Vendor / Location\nCNC-1,CNC Lathe,In-house\nVMC-5,Vertical Mill,ABC Engineering - Rajkot\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = 'machine_list_template.csv'; a.click();
+}
+function importMachines(ev) {
+  const f = ev.target.files[0]; ev.target.value = '';
+  if (!f) return;
+  loadXLSXLib(() => {
+    const r = new FileReader();
+    r.onload = async e => {
+      try {
+        const wb = XLSX.read(e.target.result, {type:'binary'});
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:''});
+        if (!rows.length) { toast('File is empty','error'); return; }
+        const keys = Object.keys(rows[0]);
+        const pick = re => keys.find(k => re.test(k));
+        const kName = pick(/machine|name/i), kType = pick(/type|category/i), kLoc = pick(/vendor|location|place|site/i);
+        if (!kName) { toast('No "Machine Name" column found','error'); return; }
+        const out = []; let added = 0, upd = 0, skipped = 0;
+        rows.forEach(row => {
+          const name = String(row[kName]||'').trim();
+          if (!name) { skipped++; return; }
+          const ex = machines.find(m => String(m.name).trim().toLowerCase() === name.toLowerCase());
+          const type = kType ? String(row[kType]||'').trim() : '';
+          const loc  = kLoc  ? String(row[kLoc]||'').trim()  : '';
+          if (ex) {
+            if (type) ex.type = type;
+            if (kLoc) ex.location = loc;
+            out.push(ex); upd++;
+          } else {
+            const m = {id:'M' + machineCounter++, name, type: type || 'Machine', location: loc, unavailable:false, reason:''};
+            machines.push(m); out.push(m); added++;
+          }
+        });
+        if (!out.length) { toast('No machine rows found','error'); return; }
+        const res = await call('saveMachines', {machines: out});
+        if (res && res.error) throw new Error(res.error);
+        renderMachines(); renderMetrics(); renderGantt();
+        toast('Machines imported: ' + added + ' new, ' + upd + ' updated' + (skipped ? ', ' + skipped + ' blank rows skipped' : ''));
+      } catch(err) { toast('Import failed: ' + (err.message||err),'error'); }
+    };
+    r.readAsBinaryString(f);
+  });
+}
+
 // ── Tabs temporarily hidden from header (remove an id from this list to restore it) ──
-const HIDDEN_TABS = ['production','aiplanning','chat'];
+const HIDDEN_TABS = ['production','aiplanning','chat','archive','import','customers','templates'];
 document.querySelectorAll('.tab').forEach(b => {
   const m = (b.getAttribute('onclick')||'').match(/switchTab\('([^']+)'/);
   if (m && HIDDEN_TABS.includes(m[1])) b.style.display = 'none';
